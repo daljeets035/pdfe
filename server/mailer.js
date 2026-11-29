@@ -127,7 +127,7 @@ async function sendMail(msg) {
   const p = provider();
   const att = msg.attachments || [];
   if (p === 'smtp') return smtpSend(msg.to, buildMime(msg));
-  if (p === 'brevo') return postJson('https://api.brevo.com/v3/smtp/email', { 'api-key': env.BREVO_API_KEY }, {
+  if (p === 'brevo') return postJson(env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email', { 'api-key': env.BREVO_API_KEY }, {
     sender: { name: fromName(), email: fromEmail() }, to: [{ email: msg.to.email, name: msg.to.name || undefined }],
     replyTo: msg.replyTo ? { email: msg.replyTo.email, name: msg.replyTo.name || undefined } : undefined,
     subject: msg.subject, htmlContent: msg.html, textContent: msg.text,

@@ -1,34 +1,22 @@
-# One-click deploy on Render (render.com): New → Blueprint → pick this repo.
+# Deploy on Render (render.com): New → Blueprint → pick this repo.
+# FREE setup: Render free web service + Neon free database (storage) + Brevo free email.
+# Render's free plan blocks SMTP, so use BREVO_API_KEY (sends over HTTPS) rather than Gmail SMTP.
 services:
   - type: web
     name: pdfe
     runtime: node
-    plan: starter            # a persistent disk needs a paid instance
+    plan: free
     buildCommand: "echo no build needed"
     startCommand: node server/server.js
     healthCheckPath: /api/health
-    disk:
-      name: pdfe-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: DATA_DIR
-        value: /var/data
-      - key: ADMIN_KEY
-        generateValue: true
-      - key: PUBLIC_URL
+      - key: DATABASE_URL        # Neon connection string (postgresql://…neon.tech/neondb?sslmode=require)
         sync: false
-      - key: FROM_EMAIL
+      - key: BREVO_API_KEY       # Brevo → SMTP & API → API keys
+        sync: false
+      - key: FROM_EMAIL          # a sender email you verified in Brevo
         sync: false
       - key: FROM_NAME
         value: PDFE
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASS
-        sync: false
-      - key: BREVO_API_KEY
-        sync: false
+      - key: ADMIN_KEY           # your access key for sending (see Environment tab)
+        generateValue: true

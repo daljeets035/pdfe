@@ -23,20 +23,26 @@ const REMIND_DAYS = +(env.REMIND_AFTER_DAYS || 3);
 const EXPIRE_DAYS = +(env.EXPIRE_AFTER_DAYS || 30);
 
 /* ------------------------------------------------------------------ storage */
-fs.mkdirSync(path.join(DATA, 'files'), { recursive: true });
-const DB_FILE = path.join(DATA, 'db.json');
-let db = { envelopes: {} };
-try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch (e) { /* new database */ }
-let saveTimer = null;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 50); }
-function saveNow() { const tmp = DB_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db)); fs.renameSync(tmp, DB_FILE); }
-const fileOf = (id, name) => path.join(DATA, 'files', id, name);
-
-let ADMIN_KEY = env.ADMIN_KEY;
-if (!ADMIN_KEY) {
-  const kf = path.join(DATA, 'admin-key.txt');
-  try { ADMIN_KEY = fs.readFileSync(kf, 'utf8').trim(); } catch (e) { ADMIN_KEY = crypto.randomBytes(18).toString('base64url'); fs.writeFileSync(kf, ADMIN_KEY + '\n'); }
+const store = require('./storage')(env, DATA);
+const db = { envelopes: {} };
+const persisted = new Map(); // id -> last saved JSON
+let saving = Promise.resolve();
+function save() { // write every envelope that changed since it was last saved
+  saving = saving.then(async () => {
+    for (const e of Object.values(db.envelopes)) {
+      const j = JSON.stringify(e); if (persisted.get(e.id) === j) continue;
+      try { await store.saveEnvelope(e); persisted.set(e.id, j); } catch (err) { console.error('save failed', e.id, err.message); }
+    }
+  });
+  return saving;
 }
+let ADMIN_KEY = env.ADMIN_KEY;
+async function initStorage() {
+  await store.init();
+  for (const e of await store.loadEnvelopes()) { db.envelopes[e.id] = e; persisted.set(e.id, JSON.stringify(e)); }
+  if (!ADMIN_KEY) { ADMIN_KEY = await store.getKv('admin-key'); if (!ADMIN_KEY) { ADMIN_KEY = crypto.randomBytes(18).toString('base64url'); await store.setKv('admin-key', ADMIN_KEY); } }
+}
+const fileRes = async (id, name) => { const b = await store.getFile(id, name); if (!b) fail(404, 'File not found'); return b; };
 
 /* ------------------------------------------------------------------ helpers */
 const now = () => Date.now();
@@ -48,7 +54,7 @@ const clip = (s, n) => String(s ?? '').slice(0, n);
 function safeEq(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); }
 function clientIp(req) { return (env.TRUST_PROXY !== 'false' && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || ''; }
 function baseUrl(req) {
-  if (env.PUBLIC_URL) return env.PUBLIC_URL.replace(/\/+$/, '');
+  if (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL) return (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL).replace(/\/+$/, '');
   const proto = (req && req.headers['x-forwarded-proto']) || (req && req.socket.encrypted ? 'https' : 'http');
   return `${proto}://${(req && req.headers.host) || 'localhost:' + PORT}`;
 }
@@ -188,24 +194,23 @@ async function createEnvelope(body, req) {
     roles: roles.map(r => ({ id: r.id, name: clip(r.name, 60), color: /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#2d5bff' })),
     fields: cleanFields, signers, audit: [], originalHash: sha256(pdf),
   };
-  fs.mkdirSync(path.dirname(fileOf(id, 'x')), { recursive: true });
-  fs.writeFileSync(fileOf(id, 'prepared.pdf'), pdf);
+  await store.putFile(id, 'prepared.pdf', pdf);
   audit(e, e.sender.name, `Created “${e.title}” and sent it for signature to ${signers.map(s => s.name).join(', ')}${e.sequential ? ' (in order)' : ''}`, clientIp(req));
-  db.envelopes[id] = e; save();
+  db.envelopes[id] = e; await save();
   const base = baseUrl(req); const errors = [];
   for (const s of currentSigners(e)) { try { await emailInvite(e, s, base); } catch (err) { errors.push(`${s.email}: ${err.message}`); audit(e, 'System', `Email to ${s.email} failed: ${err.message}`); } }
-  save();
+  await save();
   return { envelope: publicEnvelope(e, base), emailProvider: provider(), emailErrors: errors };
 }
 
 async function complete(e, base) {
   e.status = 'completed'; e.completedAt = now();
   audit(e, 'System', 'All parties have signed — document completed');
-  const prepared = fs.readFileSync(fileOf(e.id, 'prepared.pdf'));
+  const prepared = await fileRes(e.id, 'prepared.pdf');
   const out = Buffer.from(await finalizePdf(e, prepared));
-  fs.writeFileSync(fileOf(e.id, 'final.pdf'), out); e.finalHash = sha256(out);
-  save();
-  await emailCompleted(e, out, base); save();
+  await store.putFile(e.id, 'final.pdf', out); e.finalHash = sha256(out);
+  await save();
+  await emailCompleted(e, out, base); await save();
 }
 
 async function submitSignature(e, s, body, req) {
@@ -224,12 +229,12 @@ async function submitSignature(e, s, body, req) {
   s.signature = (mine.find(f => f.type === 'signature' && f.value) || mine.find(f => f.type === 'initials' && f.value) || {}).value;
   const filled = mine.filter(f => f.value != null).length;
   audit(e, s.name, `Signed the document (${filled} field${filled === 1 ? '' : 's'} completed)`, ip);
-  save();
+  await save();
   const base = baseUrl(req);
   if (!pendingSigners(e).length) { await complete(e, base); return { completed: true }; }
   for (const n of currentSigners(e)) if (!n.sentAt) { try { await emailInvite(e, n, base); } catch (err) { audit(e, 'System', `Email to ${n.email} failed: ${err.message}`); } }
   await emailSender(e, `${s.name} signed “${e.title}”`, `<p style="font-size:15px">${esc(s.name)} has signed <b>${esc(e.title)}</b>. Still waiting for: ${pendingSigners(e).map(x => esc(x.name)).join(', ')}.</p>`, `${s.name} signed "${e.title}".`);
-  save();
+  await save();
   return { completed: false };
 }
 
@@ -250,8 +255,8 @@ async function api(req, res, url) {
     const e = db.envelopes[m[1]]; if (!e) fail(404, 'Not found');
     if (!m[2] && M === 'GET') return send(res, 200, { envelope: publicEnvelope(e, base), audit: e.audit });
     if (m[2] === 'pdf' && M === 'GET') {
-      const f = e.status === 'completed' && fs.existsSync(fileOf(e.id, 'final.pdf')) ? 'final.pdf' : 'prepared.pdf';
-      return send(res, 200, fs.readFileSync(fileOf(e.id, f)), { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${e.fileName.replace(/[^\w.-]/g, '_')}"` });
+      const buf = (e.status === 'completed' && await store.getFile(e.id, 'final.pdf')) || await fileRes(e.id, 'prepared.pdf');
+      return send(res, 200, buf, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${e.fileName.replace(/[^\w.-]/g, '_')}"` });
     }
     if (m[2] === 'remind' && M === 'POST') {
       if (e.status !== 'sent') fail(409, `Document is ${e.status}`);
@@ -263,7 +268,7 @@ async function api(req, res, url) {
       e.status = 'voided'; audit(e, e.sender.name, 'Voided the document', clientIp(req)); save(); return send(res, 200, { envelope: publicEnvelope(e, base) });
     }
     if (m[2] === 'delete' && M === 'POST') {
-      delete db.envelopes[e.id]; fs.rmSync(path.join(DATA, 'files', e.id), { recursive: true, force: true }); save(); return send(res, 200, { ok: true });
+      delete db.envelopes[e.id]; persisted.delete(e.id); await store.deleteEnvelope(e.id); return send(res, 200, { ok: true });
     }
     fail(404, 'Not found');
   }
@@ -274,7 +279,7 @@ async function api(req, res, url) {
     if (e.status === 'sent' && e.expiresAt && now() > e.expiresAt) { e.status = 'expired'; audit(e, 'System', 'Document expired'); save(); }
     if (m[2] === 'final' && M === 'GET') {
       if (e.status !== 'completed') fail(409, 'The document is not complete yet');
-      return send(res, 200, fs.readFileSync(fileOf(e.id, 'final.pdf')), { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${(e.fileName.replace(/\.pdf$/i, '') + '_signed.pdf').replace(/[^\w.-]/g, '_')}"` });
+      return send(res, 200, await fileRes(e.id, 'final.pdf'), { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${(e.fileName.replace(/\.pdf$/i, '') + '_signed.pdf').replace(/[^\w.-]/g, '_')}"` });
     }
     if (s.accessCode && !safeEq(sha256(String(req.headers['x-access-code'] || '').trim()), s.accessCode)) {
       if (req.headers['x-access-code']) { audit(e, s.name, 'Entered a wrong access code', clientIp(req)); save(); }
@@ -291,7 +296,7 @@ async function api(req, res, url) {
         roles: e.roles, fields: e.fields, signers: e.signers.map(x => ({ name: x.name, roleId: x.roleId, roleName: x.roleName, status: x.status, order: x.order })),
       });
     }
-    if (m[2] === 'pdf' && M === 'GET') return send(res, 200, fs.readFileSync(fileOf(e.id, 'prepared.pdf')), { 'content-type': 'application/pdf' });
+    if (m[2] === 'pdf' && M === 'GET') return send(res, 200, await fileRes(e.id, 'prepared.pdf'), { 'content-type': 'application/pdf' });
     if (m[2] === 'submit' && M === 'POST') return send(res, 200, await submitSignature(e, s, await readBody(req), req));
     if (m[2] === 'decline' && M === 'POST') {
       if (e.status !== 'sent' || s.status === 'signed') fail(409, 'This document can no longer be declined');
@@ -338,15 +343,16 @@ async function sweep() {
   save();
 }
 if (require.main === module) {
-  server.listen(PORT, () => {
+  initStorage().then(() => server.listen(PORT, () => {
     console.log(`\n  ${BRAND} is running on http://localhost:${PORT}`);
     console.log(`  Email provider: ${provider()}${provider() === 'console' ? '  (emails are printed here — set SMTP_* or BREVO_API_KEY to really send)' : ''}`);
-    console.log(`  Data folder:    ${DATA}`);
+    console.log(`  Storage:        ${store.kind}`);
     console.log(`  Access key:     ${env.ADMIN_KEY ? '(from ADMIN_KEY)' : ADMIN_KEY}\n`);
-    if (!env.PUBLIC_URL) console.log('  Tip: set PUBLIC_URL (e.g. https://sign.yourdomain.com) so reminder emails link to the right address.\n');
-  });
+    if (!env.PUBLIC_URL && !env.RENDER_EXTERNAL_URL) console.log('  Tip: set PUBLIC_URL (e.g. https://sign.yourdomain.com) so reminder emails link to the right address.\n');
+    setTimeout(() => sweep().catch(console.error), 20e3); // also catch up after waking from sleep
+  })).catch(e => { console.error('\n  Could not start: ' + e.message + '\n'); process.exit(1); });
   setInterval(() => sweep().catch(console.error), 3600e3).unref();
-  process.on('SIGTERM', () => { saveNow(); process.exit(0); });
+  process.on('SIGTERM', () => { save().finally(() => process.exit(0)); });
 }
 
 function loadDotEnv(file) {

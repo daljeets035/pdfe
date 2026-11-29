@@ -28,19 +28,31 @@ On first start the server prints an **access key** (also saved to `data/admin-ke
 
 | Option | Settings |
 |---|---|
-| **Gmail** (easiest) | Turn on 2-step verification, create an App Password at myaccount.google.com/apppasswords, then set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=you@gmail.com`, `SMTP_PASS=<app password>`, `FROM_EMAIL=you@gmail.com` |
-| **Brevo** (free 300 per day) | Create an account, verify your sender email, create an API key, then set `BREVO_API_KEY=…` and `FROM_EMAIL=<verified email>` |
+| **Gmail** (paid hosting or your own server only) | Turn on 2-step verification, create an App Password at myaccount.google.com/apppasswords, then set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=you@gmail.com`, `SMTP_PASS=<app password>`, `FROM_EMAIL=you@gmail.com` |
+| **Brevo** (free 300 per day, works on Render free) | Create an account, verify your sender email, create an API key, then set `BREVO_API_KEY=…` and `FROM_EMAIL=<verified email>` |
 | **Any SMTP** (Outlook, Zoho, cPanel hosting, Amazon SES, Mailgun) | `SMTP_HOST`, `SMTP_PORT` (587 or 465), `SMTP_USER`, `SMTP_PASS`, `FROM_EMAIL` |
 | **Resend** | `RESEND_API_KEY=…` plus a verified domain |
 
 If no email is configured, the app still works and gives you the signing links to copy and send yourself.
 
-### Put it online
+### Put it online for free
 
-The server stores documents in `DATA_DIR`, so give it a **persistent disk**.
+Uses three free accounts: **Neon** (stores documents), **Brevo** (sends emails, 300 a day) and **Render** (runs the server). You don't need a credit card for any of them.
 
-- **Render:** New → Blueprint → choose this repo (uses `render.yaml`, Starter plan with a 1 GB disk). Then set `PUBLIC_URL` and your email settings in the Environment tab.
-- **Railway, Fly.io or any VPS / Docker host:** `docker build -t pdfe . && docker run -p 8080:8080 -v pdfe-data:/data --env-file .env pdfe`
+1. **Neon** (neon.com): sign up, create a project, click **Connect** and copy the connection string (`postgresql://…neon.tech/neondb?sslmode=require`).
+2. **Brevo** (brevo.com): sign up, then go to **Senders, domains & dedicated IPs → Senders** and add and verify the email address your clients will see. Then go to **SMTP & API → API keys** and create a key (`xkeysib-…`).
+3. **Render** (render.com): sign up with GitHub, choose **New → Blueprint**, pick this repo and paste the values:
+   - `DATABASE_URL` = the Neon connection string
+   - `BREVO_API_KEY` = the Brevo key
+   - `FROM_EMAIL` = the email you verified in Brevo
+4. After it deploys, open `https://<your-service>.onrender.com`. Your **access key** is the `ADMIN_KEY` value on the service's **Environment** tab.
+
+Free-plan limits: the server sleeps after 15 minutes without visits, and the next visit takes about a minute to wake it. Automatic reminders only run while it is awake, but the **Send reminder** button always works. Gmail and other SMTP servers can't be used on Render's free plan because it blocks SMTP ports, so use Brevo.
+
+### Other hosting
+
+- **Paid Render or any VPS:** without `DATABASE_URL`, documents are stored on disk in `DATA_DIR`, so attach a persistent disk. SMTP (Gmail App Password and similar) works on paid plans.
+- **Docker:** `docker build -t pdfe . && docker run -p 8080:8080 -v pdfe-data:/data --env-file .env pdfe`
 - **Your own server:** `npm start` behind Nginx or Caddy with HTTPS, and set `PUBLIC_URL=https://sign.yourdomain.com`.
 
 To use the GitHub Pages editor with your server, set `ALLOWED_ORIGINS=https://daljeets035.github.io` on the server and `window.PDFE_API = 'https://your-server/'` in `index.html`. Hosting the editor on the server itself (the default) is simpler.
