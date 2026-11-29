@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PDFE</title>
+  <!-- Optional: UI font + handwriting fonts for typed signatures -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Caveat:wght@500&family=Dancing+Script:wght@600&family=Great+Vibes&family=Homemade+Apple&family=Pacifico&display=swap">
+  <link rel="stylesheet" href="editor.css">
+  <style>html,body{margin:0;height:100%} #app{height:100vh}</style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="vendor/pdf-lib.min.js"></script>
+  <script src="editor.js"></script>
+  <script type="module">
+    import * as pdfjsLib from './vendor/pdf.min.mjs';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
+
+    const editor = PDFSignEditor.mount('#app', {
+      pdfjsLib,
+      PDFLib: window.PDFLib,
+      brand: 'PDFE',            // your product name in the top bar
+      userName: 'Alex Sender',      // the logged-in user (appears in the audit trail)
+      userEmail: 'alex@example.com',
+      onComplete: async ({ pdfBytes, fileName, audit, signers, template }) => {
+        // Upload the signed PDF to your backend, e.g.:
+        // const fd = new FormData();
+        // fd.append('file', new Blob([pdfBytes], { type: 'application/pdf' }), fileName);
+        // fd.append('audit', JSON.stringify({ audit, signers }));
+        // await fetch('/api/documents/signed', { method: 'POST', body: fd });
+        console.log('Signed:', fileName, signers);
+      },
+      onTemplateSave: (template) => console.log('Template saved', template),
+    });
+
+    // Open a PDF programmatically (File, Blob, ArrayBuffer, Uint8Array or URL):
+    // await editor.loadPdf('/files/contract.pdf', 'contract.pdf');
+    window.editor = editor;
+  </script>
+</body>
+</html>
