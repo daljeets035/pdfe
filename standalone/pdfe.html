@@ -244,7 +244,7 @@ textarea.pse-input { height: auto; min-height: 76px; padding: 8px 10px; resize: 
 .pse-toasts { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .pse-toast { background: #151b2b; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 13.5px; box-shadow: 0 8px 24px rgba(10,15,30,.25); animation: pse-fade .15s ease; }
 .pse-toast.err { background: var(--danger); }
-.pse-busy { position: absolute; inset: 0; background: rgba(255,255,255,.6); display: grid; place-items: center; z-index: 55; font-weight: 600; }
+.pse-busy { position: absolute; inset: 0; background: rgba(255,255,255,.6); display: grid; place-items: center; z-index: 49; font-weight: 600; }
 
 @media (max-width: 1100px) { .pse-right { width: 260px; } .pse-left { width: 200px; } .pse-brand span { display: none; } }
 @media (max-width: 860px) {
@@ -255,6 +255,26 @@ textarea.pse-input { height: auto; min-height: 76px; padding: 8px 10px; resize: 
   .pse-right { display: none; }
   .pse-top .hide-sm { display: none; }
 }
+
+/* ---------- send by email / dashboard / remote signer ---------- */
+.pse-modal.wide { width: min(780px, 100%); }
+.pse-overlay .pse-mode { display: flex; }
+.pse-overlay .pse-mode button { flex: 1; height: 32px; }
+.pse-env { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.pse-env-h { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
+.pse-env-h small { display: block; color: var(--ink3); font-size: 12px; margin-top: 2px; }
+.pse-env-signers { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.pse-env-signers > div { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; }
+.pse-env-signers .who { flex: 1; min-width: 160px; }
+.pse-env-signers small { color: var(--ink3); }
+.pse-env-acts { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.pse-status { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: #f0f2f7; color: var(--ink2); white-space: nowrap; }
+.pse-status.s-signed, .pse-status.s-completed { background: #e3f6ee; color: #137a52; }
+.pse-status.s-viewed { background: #e8eeff; color: #1f45d6; }
+.pse-status.s-sent { background: #fff4d6; color: #8a5b00; }
+.pse-status.s-declined, .pse-status.s-voided, .pse-status.s-expired { background: #fde7ea; color: #b4233a; }
+.pse-quote { background: #f4f6fa; border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 4px; white-space: pre-wrap; color: var(--ink2); }
+.pse-remote .pse-signbar .pse-btn.ok span::after { content: ' & submit'; }
 </style></head>
 <body><div id="app"></div>
 <script>!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t=t||self).PDFLib={})}(this,(function(t){"use strict";
@@ -548,8 +568,11 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
       this.dateFmt = (navigator.language || 'en-US') === 'en-US' ? 'MM/DD/YYYY' : 'DD/MM/YYYY';
       this.user = opts.userName || 'Sender';
       this.pageEls = new Map(); this.pagesSig = '';
+      this.api = opts.apiBase != null ? opts.apiBase : '';
+      this.server = null; this.remote = null;
       this.build();
       this.renderAll();
+      this.initServer();
     }
 
     /* ---------- shell ---------- */
@@ -567,13 +590,14 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
       const zoom = h('div', { class: 'pse-zoom hide-sm' }, B('ghost icon', 'minus', '', () => this.setZoom(this.zoom / 1.15), 'Zoom out'), this.$zoomLbl,
         B('ghost icon', 'plus', '', () => this.setZoom(this.zoom * 1.15), 'Zoom in'), B('ghost icon', 'fit', '', () => this.fitWidth(), 'Fit width'));
       this.$tplBtn = B('hide-sm', 'template', 'Templates', () => this.openTemplates());
+      this.$sentBtn = B('hide-sm', 'mail', 'Sent', () => this.openSent(), 'Documents you sent for signature');
       this.$dlBtn = B('', 'download', 'Download', e => this.toggleMenu(e, this.downloadMenu()));
       this.$primary = h('button', { class: 'pse-btn primary', onclick: () => this.mode === 'sign' ? this.finishSigner() : this.openStartSigning() });
       const top = h('div', { class: 'pse-top' },
         h('div', { class: 'pse-brand', html: `<div class="pse-brand-mark">${icon('sig')}</div><span>${this.opts.brand || 'PDFE'}</span>` }),
         this.$docname, this.$modeTabs, h('div', { class: 'pse-spacer' }),
         this.$undo, this.$redo, h('div', { class: 'pse-sep hide-sm' }), zoom, h('div', { class: 'pse-sep hide-sm' }),
-        this.$tplBtn, h('div', { class: 'pse-menu-wrap' }, this.$dlBtn), this.$primary);
+        this.$sentBtn, this.$tplBtn, h('div', { class: 'pse-menu-wrap' }, this.$dlBtn), this.$primary);
       this.$left = h('div', { class: 'pse-left' });
       this.$pages = h('div', { class: 'pse-pages' });
       this.$main = h('div', { class: 'pse-main' }, this.$pages);
@@ -610,12 +634,21 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
       this.$zoomLbl.textContent = Math.round(this.zoom * 100) + '%';
       this.$tplBtn.disabled = signing; this.$dlBtn.disabled = !this.pages.length;
       this.$primary.disabled = !this.pages.length;
-      this.$primary.innerHTML = signing ? icon('check2') + '<span>Finish</span>' : icon('sig') + '<span>Sign document</span>';
+      this.$primary.innerHTML = signing ? icon('check2') + '<span>Finish</span>' : icon('sig') + `<span>${this.server ? 'Send for signature' : 'Sign document'}</span>`;
+      this.$sentBtn.style.display = this.server && !this.remote ? '' : 'none';
+      if (this.remote) {
+        [this.$modeTabs, this.$undo, this.$redo, this.$tplBtn, this.$dlBtn].forEach(el => { el.style.display = 'none'; });
+        this.root.querySelectorAll('.pse-top .pse-sep').forEach(el => { el.style.display = 'none'; });
+        const can = this.remote.info && this.remote.info.canSign && this.mode === 'sign' && this.signRoleId !== '__none';
+        this.$primary.style.display = can ? '' : 'none';
+        this.$docname.textContent = this.remote.info ? this.remote.info.envelope.title : 'Document';
+      }
     }
 
     /* ---------- left: tools ---------- */
     renderLeft() {
       const L = this.$left; L.innerHTML = '';
+      if (this.mode === 'sign' && this.remote) { this.renderRemoteLeft(L); return; }
       if (this.mode === 'sign') {
         L.append(h('div', { class: 'pse-h' }, 'Signing'),
           h('p', { class: 'pse-empty-note' }, 'Click the highlighted fields to fill them in. Fields for other signers are dimmed until it is their turn.'),
@@ -1034,7 +1067,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
 
     /* ---------- right panel ---------- */
     renderRight() {
-      const tabs = this.mode === 'sign' ? [['activity', 'Activity'], ['pages', 'Pages']] : [['props', 'Properties'], ['pages', 'Pages'], ['roles', 'Signers'], ['activity', 'Activity']];
+      const tabs = this.remote ? [['pages', 'Pages']] : this.mode === 'sign' ? [['activity', 'Activity'], ['pages', 'Pages']] : [['props', 'Properties'], ['pages', 'Pages'], ['roles', 'Signers'], ['activity', 'Activity']];
       if (!tabs.some(t => t[0] === this.tab)) this.tab = tabs[0][0];
       this.$tabs.innerHTML = '';
       tabs.forEach(([k, l]) => this.$tabs.append(h('button', { class: this.tab === k ? 'on' : '', onclick: () => { this.tab = k; this.renderRight(); } }, l)));
@@ -1200,7 +1233,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
       }
       return pages;
     }
-    async loadPdf(input, name) {
+    async loadPdf(input, name, quiet) {
       const busy = this.busy('Opening PDF…');
       try {
         const bytes = await this.toBytes(input);
@@ -1210,7 +1243,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
         this.pages = await this.openSource(bytes);
         this.docName = name || (typeof input === 'string' ? input.split('/').pop().split('?')[0] : (input && input.name)) || 'document.pdf';
         this.docHash = await sha256(bytes);
-        this.log(`Uploaded “${this.docName}” (${this.pages.length} page${this.pages.length > 1 ? 's' : ''})`, this.user);
+        if (!quiet) this.log(`Uploaded “${this.docName}” (${this.pages.length} page${this.pages.length > 1 ? 's' : ''})`, this.user);
         this.pagesSig = ''; this.renderAll(); this.fitWidth(); this.$main.scrollTop = 0;
       } catch (e) { this.handleLoadError(e); } finally { busy(); }
     }
@@ -1228,7 +1261,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
       this.toast(e && e.name === 'PasswordException' ? 'This PDF is password-protected. Remove the password and try again.' : 'Could not open this file as a PDF.', true);
     }
     rename() {
-      if (!this.pages.length) return;
+      if (!this.pages.length || this.remote) return;
       const inp = h('input', { class: 'pse-input', value: this.docName.replace(/\.pdf$/i, '') });
       const m = this.modal('Rename document', inp, [{ label: 'Cancel', onClick: () => m.close() }, { label: 'Save', primary: true, onClick: () => { const v = inp.value.trim(); if (v) this.docName = v + '.pdf'; m.close(); this.renderTop(); } }], 'narrow');
       setTimeout(() => inp.select(), 30);
@@ -1236,7 +1269,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
 
     /* ---------- signing ---------- */
     openStartSigning() {
-      if (!this.pages.length) return;
+      if (!this.pages.length || this.remote) return;
       if (this.editingId) { this.editingId = null; this.renderLayers(); }
       const roles = this.roles.filter(r => this.items.some(i => isField(i.type) && i.roleId === r.id));
       if (!roles.length) {
@@ -1244,30 +1277,267 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
           [{ label: 'Download PDF', onClick: () => { m.close(); this.download('flat'); } }, { label: 'Add fields', primary: true, onClick: () => { m.close(); this.setTool('signature'); } }], 'narrow');
         return;
       }
-      const inputs = {};
+      let how = this.server ? 'email' : 'here';
+      const inputs = {}; const codeEls = [];
       const list = h('div', { class: 'pse-signers' }, roles.map((r, i) => {
         const prev = this.signers[r.id] || {};
-        const nm = h('input', { class: 'pse-input', placeholder: 'Full name', value: prev.name || (i === 0 && this.opts.userName ? this.opts.userName : '') });
-        const em = h('input', { class: 'pse-input', type: 'email', placeholder: 'email@example.com', value: prev.email || (i === 0 && this.opts.userEmail ? this.opts.userEmail : '') });
-        inputs[r.id] = [nm, em];
+        const nm = h('input', { class: 'pse-input', placeholder: 'Full name', value: prev.name || '' });
+        const em = h('input', { class: 'pse-input', type: 'email', placeholder: 'email@example.com', value: prev.email || '' });
+        const code = h('input', { class: 'pse-input', placeholder: 'Access code (optional)', title: 'The signer must enter this code to open the document. Share it with them by phone or text.' });
+        const codeWrap = h('div', { style: { marginTop: '8px' } }, code); codeEls.push(codeWrap);
+        inputs[r.id] = [nm, em, code];
         const n = this.items.filter(it => it.roleId === r.id && isField(it.type)).length;
         return h('div', { class: 'pse-signer', style: { '--rc': r.color } }, h('div', { class: 'pse-signer-h' }, h('span', { class: 'pse-dot' }), `${i + 1}. ${r.name}`, h('small', null, `${n} field${n > 1 ? 's' : ''}`)),
-          h('div', { class: 'pse-grid2' }, nm, em));
+          h('div', { class: 'pse-grid2' }, nm, em), codeWrap);
       }));
+      const sender = LS.get('pse.sender', null) || { name: this.opts.userName || '', email: this.opts.userEmail || '' };
+      const sName = h('input', { class: 'pse-input', placeholder: 'Your name', value: sender.name || '' });
+      const sEmail = h('input', { class: 'pse-input', type: 'email', placeholder: 'Your email (replies & copies)', value: sender.email || '' });
+      const title = this.docName.replace(/\.pdf$/i, '');
+      const subj = h('input', { class: 'pse-input', value: `Please sign: ${title}` });
+      const msg = h('textarea', { class: 'pse-input', placeholder: 'Optional message, e.g. “Hi, please review and sign the attached agreement. Thanks!”' });
+      const order = h('input', { type: 'checkbox', checked: roles.length > 1 });
+      const exp = h('select', { class: 'pse-input' }, [7, 14, 30, 60, 90].map(d => h('option', { value: d, selected: d === 30 }, `${d} days`)));
+      const emailOpts = h('div', null,
+        h('div', { class: 'pse-row' }, h('label', null, 'From'), h('div', { class: 'pse-grid2' }, sName, sEmail)),
+        this.row('Email subject', subj), this.row('Message', msg),
+        h('div', { class: 'pse-grid2' }, this.row('Link expires after', exp),
+          roles.length > 1 ? h('div', { class: 'pse-row', style: { display: 'flex', alignItems: 'flex-end', paddingBottom: '8px' } }, h('label', { class: 'pse-check' }, order, 'Sign in this order')) : h('div')),
+        this.server && !this.server.emailConfigured ? h('p', { class: 'pse-hint', style: { color: '#9a6700' } }, 'Email sending isn’t configured on the server yet, so you’ll get the signing links to copy and send yourself.') : null);
       const consent = h('input', { type: 'checkbox' });
-      const body = h('div', null,
-        h('p', null, roles.length > 1 ? 'Signers fill in their fields one after another, in this order, on this device (in-person signing).' : 'Enter the signer’s details. They’ll be recorded in the audit trail.'),
-        list,
-        h('label', { class: 'pse-check', style: { alignItems: 'flex-start' } }, consent, h('span', null, 'Each signer agrees to do business electronically and that their electronic signature is the legal equivalent of their handwritten signature.')));
-      const m = this.modal('Start signing', body, [
+      const consentRow = h('label', { class: 'pse-check', style: { alignItems: 'flex-start' } }, consent, h('span', null, 'Each signer agrees to do business electronically and that their electronic signature is the legal equivalent of their handwritten signature.'));
+      const intro = h('p');
+      const segBtns = [['email', 'Send by email'], ['here', 'Sign on this device']].map(([k, l]) => h('button', { onclick: () => { how = k; paint(); } }, l));
+      const seg = h('div', { class: 'pse-mode', style: { marginBottom: '14px' } }, segBtns);
+      const paint = () => {
+        segBtns.forEach((b, i) => b.classList.toggle('on', ['email', 'here'][i] === how));
+        emailOpts.style.display = how === 'email' ? '' : 'none'; consentRow.style.display = how === 'here' ? '' : 'none';
+        codeEls.forEach(c => { c.style.display = how === 'email' ? '' : 'none'; });
+        intro.textContent = how === 'email' ? 'Each signer gets an email with a private link to review and sign. You’ll be emailed the completed PDF.' :
+          roles.length > 1 ? 'Signers fill in their fields one after another, in this order, on this device (in-person signing).' : 'Enter the signer’s details. They’ll be recorded in the audit trail.';
+        const pb = m && m.el.querySelector('footer .primary'); if (pb) pb.textContent = how === 'email' ? 'Send for signature' : 'Start signing';
+      };
+      const body = h('div', null, this.server ? seg : null, intro, list, emailOpts, consentRow);
+      const m = this.modal(this.server ? 'Send for signature' : 'Start signing', body, [
         { label: 'Cancel', onClick: () => m.close() },
-        { label: 'Start signing', primary: true, onClick: () => {
-          for (const r of roles) { const [nm, em] = inputs[r.id]; if (!nm.value.trim()) { nm.focus(); return this.toast(`Enter a name for ${r.name}`, true); }
-            if (em.value.trim() && !VALIDATORS.email.re.test(em.value.trim())) { em.focus(); return this.toast('That email address doesn’t look right', true); } }
-          if (!consent.checked) return this.toast('Please confirm the electronic signature consent', true);
-          m.close(); this.startSigning(roles.map(r => r.id), Object.fromEntries(roles.map(r => [r.id, { name: inputs[r.id][0].value.trim(), email: inputs[r.id][1].value.trim() }])));
+        { label: 'Send', primary: true, onClick: () => {
+          const info = {};
+          for (const r of roles) {
+            const [nm, em, code] = inputs[r.id]; const name = nm.value.trim(), email = em.value.trim();
+            if (!name) { nm.focus(); return this.toast(`Enter a name for ${r.name}`, true); }
+            if ((how === 'email' || email) && !VALIDATORS.email.re.test(email)) { em.focus(); return this.toast(how === 'email' ? `Enter a valid email for ${r.name}` : 'That email address doesn’t look right', true); }
+            info[r.id] = { name, email, code: code.value.trim() };
+          }
+          if (how === 'here') {
+            if (!consent.checked) return this.toast('Please confirm the electronic signature consent', true);
+            m.close(); return this.startSigning(roles.map(r => r.id), info);
+          }
+          if (sEmail.value.trim() && !VALIDATORS.email.re.test(sEmail.value.trim())) { sEmail.focus(); return this.toast('Your email address doesn’t look right', true); }
+          m.close();
+          this.sendForSignature({ order: roles.map(r => r.id), info, sender: { name: sName.value.trim() || this.user, email: sEmail.value.trim() }, subject: subj.value.trim(), message: msg.value.trim(), sequential: order.checked, expires: +exp.value });
         } }]);
+      paint();
       setTimeout(() => { const f = Object.values(inputs)[0][0]; f && f.focus(); }, 30);
+    }
+
+    /* ---------- server: sending by email ---------- */
+    async initServer() {
+      let t = this.opts.signToken; try { t = t || new URLSearchParams(global.location.search).get('sign'); } catch (e) { /* ignore */ }
+      if (t) return this.openRemote(t);
+      if (global.location && global.location.protocol === 'file:' && !this.api) return;
+      try {
+        const r = await fetch(this.api + 'api/config', { headers: { accept: 'application/json' } });
+        if (r.ok) { const j = await r.json(); if (j && j.pdfe) { this.server = j; this.renderTop(); } }
+      } catch (e) { /* no server: editor works offline */ }
+    }
+    async apiCall(p, { method = 'GET', body, admin, raw, code } = {}) {
+      const headers = {}; if (body) headers['content-type'] = 'application/json';
+      if (admin) headers.authorization = 'Bearer ' + (LS.get('pse.key', '') || '');
+      if (code) headers['x-access-code'] = code;
+      const r = await fetch(this.api + 'api/' + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      if (raw && r.ok) return new Uint8Array(await r.arrayBuffer());
+      let j = {}; try { j = await r.json(); } catch (e) { /* not json */ }
+      if (!r.ok) throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { status: r.status, data: j });
+      return j;
+    }
+    askKey(msg) {
+      return new Promise(res => {
+        const inp = h('input', { class: 'pse-input', type: 'password', placeholder: 'Access key', autocomplete: 'current-password' });
+        const m = this.modal('Enter your access key', h('div', null, h('p', null, msg || 'Sending needs your PDFE access key. The server prints it when it starts (it’s also in data/admin-key.txt, or the ADMIN_KEY setting). You only need to enter it once on this device.'), inp), [
+          { label: 'Cancel', onClick: () => { m.close(); res(false); } },
+          { label: 'Continue', primary: true, onClick: async () => {
+            const k = inp.value.trim(); if (!k) return; LS.set('pse.key', k);
+            try { await this.apiCall('auth', { method: 'POST', admin: true }); m.close(); res(true); }
+            catch (e) { LS.set('pse.key', ''); this.toast(e.status === 401 ? 'That access key is not correct' : e.message, true); }
+          } }], 'narrow', () => res(false));
+        setTimeout(() => inp.focus(), 30);
+      });
+    }
+    async adminCall(p, o = {}) {
+      if (!LS.get('pse.key', '') && !(await this.askKey())) throw Object.assign(new Error('cancelled'), { cancelled: true });
+      try { return await this.apiCall(p, { ...o, admin: true }); }
+      catch (e) {
+        if (e.status !== 401) throw e;
+        LS.set('pse.key', '');
+        if (await this.askKey('That access key was not accepted. Please enter it again.')) return this.apiCall(p, { ...o, admin: true });
+        throw Object.assign(new Error('cancelled'), { cancelled: true });
+      }
+    }
+    async sendForSignature(o) {
+      const busy = this.busy('Sending…');
+      try {
+        const bytes = await this.buildPdf({ flatten: true, audit: false, fields: false });
+        const t = this.getTemplate(false);
+        let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        const payload = { title: this.docName.replace(/\.pdf$/i, ''), fileName: this.docName, subject: o.subject, message: o.message, sequential: o.sequential, expiresInDays: o.expires,
+          sender: o.sender, roles: t.roles, fields: t.items,
+          signers: o.order.map(rid => ({ roleId: rid, name: o.info[rid].name, email: o.info[rid].email, accessCode: o.info[rid].code || undefined })), pdf: btoa(bin) };
+        const r = await this.adminCall('envelopes', { method: 'POST', body: payload });
+        LS.set('pse.sender', o.sender);
+        o.order.forEach(rid => { this.signers[rid] = { ...(this.signers[rid] || {}), name: o.info[rid].name, email: o.info[rid].email }; });
+        this.log(`Sent for signature to ${o.order.map(rid => o.info[rid].email).join(', ')}`, o.sender.name || this.user);
+        busy(); this.showSent(r);
+      } catch (e) { busy(); if (!e.cancelled) this.toast('Could not send: ' + e.message, true); }
+    }
+    copyText(text) {
+      const ok = () => this.toast('Link copied');
+      try { navigator.clipboard.writeText(text).then(ok, () => this.copyFallback(text)); } catch (e) { this.copyFallback(text); }
+    }
+    copyFallback(text) {
+      const m = this.modal('Copy link', h('div', null, h('p', null, 'Select and copy this link:'), h('input', { class: 'pse-input', value: text, readonly: true, onfocus: e => e.target.select() })), [{ label: 'Done', primary: true, onClick: () => m.close() }], 'narrow');
+    }
+    showSent(r) {
+      const e = r.envelope; const emailed = this.server && this.server.emailConfigured && !(r.emailErrors || []).length;
+      const rows = e.signers.map(s => h('div', { class: 'pse-tpl' }, ic('mail'), h('div', null, h('b', null, s.name), h('small', null, `${s.email} · ${s.roleName} · ${this.statusLabel(s.status)}`)),
+        h('button', { class: 'pse-btn sm', onclick: () => this.copyText(s.link) }, 'Copy link')));
+      const m = this.modal('Sent for signature', h('div', null,
+        h('div', { class: 'pse-done' }, h('div', { class: 'big', html: icon('check2') })),
+        h('p', null, emailed ? `“${e.title}” has been emailed${e.sequential && e.signers.length > 1 ? ' to the first signer. The next signer is emailed automatically when it’s their turn' : ' to your signers'}. You’ll get the completed PDF by email when everyone has signed.`
+          : (r.emailErrors || []).length ? `Some emails could not be sent: ${r.emailErrors.join('; ')}. You can copy the signing links below and send them yourself.`
+            : 'Email isn’t configured on the server, so send each signer their personal link below (by email, WhatsApp, SMS…).'),
+        rows), [{ label: 'View sent documents', onClick: () => { m.close(); this.openSent(); } }, { label: 'Done', primary: true, onClick: () => m.close() }]);
+    }
+    statusLabel(s) { return ({ waiting: 'Waiting for their turn', sent: 'Email sent', viewed: 'Opened', signed: 'Signed', declined: 'Declined', completed: 'Completed', voided: 'Voided', expired: 'Expired' })[s] || s; }
+    async openSent() {
+      const list = h('div', null, h('p', { class: 'pse-empty-note' }, 'Loading…'));
+      const m = this.modal('Sent documents', list, [{ label: 'Refresh', onClick: () => load() }, { label: 'Done', primary: true, onClick: () => m.close() }], 'wide');
+      const act = async (fn, okMsg) => { try { await fn(); if (okMsg) this.toast(okMsg); load(); } catch (e) { if (!e.cancelled) this.toast(e.message, true); } };
+      const load = async () => {
+        let r; try { r = await this.adminCall('envelopes'); } catch (e) { if (e.cancelled) return m.close(); list.innerHTML = ''; list.append(h('p', { class: 'pse-empty-note' }, e.message)); return; }
+        list.innerHTML = '';
+        if (!r.envelopes.length) list.append(h('p', { class: 'pse-empty-note' }, 'Nothing sent yet. Prepare a document and click “Send for signature”.'));
+        for (const e of r.envelopes) {
+          const done = e.signers.filter(s => s.status === 'signed').length;
+          list.append(h('div', { class: 'pse-env' },
+            h('div', { class: 'pse-env-h' }, h('div', null, h('b', null, e.title), h('small', null, `Sent ${new Date(e.createdAt).toLocaleString()} · ${done}/${e.signers.length} signed`)),
+              h('span', { class: 'pse-status s-' + e.status }, this.statusLabel(e.status))),
+            h('div', { class: 'pse-env-signers' }, e.signers.map(s => h('div', null, h('span', { class: 'pse-status s-' + s.status }, this.statusLabel(s.status)),
+              h('span', { class: 'who' }, `${s.name} `, h('small', null, `${s.email} · ${s.roleName}`)),
+              e.status === 'sent' && s.status !== 'signed' ? h('button', { class: 'pse-btn sm ghost', onclick: () => this.copyText(s.link) }, 'Copy link') : null))),
+            h('div', { class: 'pse-env-acts' },
+              h('button', { class: 'pse-btn sm', html: icon('download') + `<span>${e.status === 'completed' ? 'Signed PDF' : 'PDF'}</span>`, onclick: () => act(async () => downloadBytes(await this.adminCall(`envelopes/${e.id}/pdf`, { raw: true }), e.fileName.replace(/\.pdf$/i, '') + (e.status === 'completed' ? '_signed.pdf' : '.pdf'))) }),
+              e.status === 'sent' ? h('button', { class: 'pse-btn sm', onclick: () => act(() => this.adminCall(`envelopes/${e.id}/remind`, { method: 'POST' }), 'Reminder sent') }, 'Send reminder') : null,
+              h('button', { class: 'pse-btn sm ghost', onclick: () => act(async () => { const d = await this.adminCall(`envelopes/${e.id}`); this.showEnvAudit(e, d.audit); }) }, 'Activity'),
+              e.status === 'sent' ? h('button', { class: 'pse-btn sm ghost danger', onclick: () => { const c = this.modal('Void this document?', h('p', null, `Signers will no longer be able to sign “${e.title}”.`), [{ label: 'Cancel', onClick: () => c.close() }, { label: 'Void', primary: true, onClick: () => { c.close(); act(() => this.adminCall(`envelopes/${e.id}/void`, { method: 'POST' }), 'Document voided'); } }], 'narrow'); } }, 'Void') : null)));
+        }
+      };
+      load();
+    }
+    showEnvAudit(e, auditList) {
+      const m = this.modal(`Activity — ${e.title}`, h('div', { class: 'pse-log' }, auditList.slice().reverse().map(a => h('div', null, h('time', null, stamp(new Date(a.t)) + (a.ip ? ` · IP ${a.ip}` : '')), h('b', null, a.actor), ' — ', a.action))),
+        [{ label: 'Close', primary: true, onClick: () => m.close() }]);
+    }
+
+    /* ---------- remote signer (opened from the emailed link) ---------- */
+    async openRemote(token, code) {
+      this.remote = { token, code }; this.mode = 'sign'; this.root.classList.add('pse-remote');
+      this.renderTop(); this.$pages.innerHTML = '';
+      const busy = this.busy('Loading document…');
+      let info;
+      try { info = await this.apiCall('sign/' + encodeURIComponent(token), { code }); }
+      catch (e) {
+        busy();
+        if (e.status === 401 && e.data && e.data.needsCode) return this.askCode(token, e.data.error);
+        return this.remoteError(e.status === 404 ? 'This signing link is not valid. It may have been mistyped or the document was removed.' : e.message);
+      }
+      try { await this.loadPdf(await this.apiCall('sign/' + encodeURIComponent(token) + '/pdf', { raw: true, code }), info.envelope.fileName, true); }
+      catch (e) { busy(); return this.remoteError('Could not load the document: ' + e.message); }
+      busy();
+      this.remote.info = info; this.docName = info.envelope.fileName;
+      this.roles = info.roles;
+      this.items = info.fields.map(f => ({ ...f, pageId: this.pages[f.pageIndex] && this.pages[f.pageIndex].id, value: f.value != null ? f.value : (f.type === 'checkbox' ? false : '') })).filter(i => i.pageId);
+      this.signers = {}; this.signOrder = info.signers.map(s => s.roleId);
+      info.signers.forEach(s => { this.signers[s.roleId] = { name: s.name, email: s.roleId === info.signer.roleId ? info.signer.email : '', completedAt: s.status === 'signed' ? 1 : undefined }; });
+      this.mode = 'sign'; this.undoStack = []; this.audit = [];
+      if (!info.canSign) { this.signRoleId = '__none'; this.renderAll(); return this.remoteStatus(); }
+      this.signRoleId = info.signer.roleId; this.renderAll();
+      const env = info.envelope; const consent = h('input', { type: 'checkbox' });
+      const m = this.modal(`${env.sender.name} sent you a document to sign`, h('div', null,
+        h('p', null, h('b', null, env.title), env.sender.email ? ` — from ${env.sender.name} (${env.sender.email})` : ''),
+        env.message ? h('div', { class: 'pse-quote' }, env.message) : null,
+        h('label', { class: 'pse-check', style: { alignItems: 'flex-start', marginTop: '14px' } }, consent, h('span', null, 'I agree to use electronic records and signatures, and that my electronic signature is the legal equivalent of my handwritten signature.'))), [
+        { label: 'Decline', onClick: () => { m.close(); this.declineRemote(); } },
+        { label: 'Review & sign', primary: true, onClick: () => { if (!consent.checked) return this.toast('Please tick the box to continue', true); m.close(); this.beginRole(info.signer.roleId); } }], 'narrow', () => this.beginRole(info.signer.roleId));
+    }
+    askCode(token, err) {
+      const inp = h('input', { class: 'pse-input', placeholder: 'Access code', autocomplete: 'one-time-code' });
+      const m = this.modal('Enter your access code', h('div', null, h('p', null, err || 'The sender protected this document with an access code. They should have shared it with you separately (by phone or text).'), inp),
+        [{ label: 'Continue', primary: true, onClick: () => { if (!inp.value.trim()) return; m.close(); this.openRemote(token, inp.value.trim()); } }], 'narrow');
+      setTimeout(() => inp.focus(), 30);
+    }
+    remoteError(msg) {
+      this.$pages.innerHTML = '';
+      this.$pages.append(h('div', { class: 'pse-emptystate' }, h('div', { class: 'big', html: icon('x') }), h('h2', null, 'Can’t open this document'), h('p', null, msg)));
+      this.$left.innerHTML = ''; this.$right.style.display = 'none'; this.renderTop();
+    }
+    remoteStatus() {
+      const i = this.remote.info, e = i.envelope; let title, text, dl = false;
+      if (i.signer.status === 'signed') { title = 'You’ve signed this document'; dl = e.status === 'completed'; text = dl ? 'Everyone has signed. You can download the completed document.' : 'We’ll email you the completed document once everyone has signed.'; }
+      else if (e.status === 'declined') { title = 'This document was declined'; text = 'One of the signers declined to sign, so signing has stopped.'; }
+      else if (e.status === 'voided') { title = 'This document was cancelled'; text = `${e.sender.name} cancelled this signing request.`; }
+      else if (e.status === 'expired') { title = 'This signing link has expired'; text = `Please ask ${e.sender.name} to send it again.`; }
+      else if (e.status === 'completed') { title = 'This document is complete'; text = 'Everyone has signed.'; dl = true; }
+      else { title = 'Not your turn yet'; text = `${(i.waitingFor || []).join(', ') || 'Another signer'} needs to sign first. We’ll email you when it’s your turn.`; }
+      const m = this.modal(title, h('div', { class: 'pse-done' }, h('div', { class: 'big', html: icon(dl || i.signer.status === 'signed' ? 'check2' : 'sig') }), h('p', null, text)),
+        [dl ? { label: 'Download signed PDF', primary: true, onClick: () => this.remoteDownload() } : { label: 'OK', primary: true, onClick: () => m.close() }], 'narrow');
+    }
+    async remoteDownload() {
+      try { const b = await this.apiCall('sign/' + encodeURIComponent(this.remote.token) + '/final', { raw: true }); downloadBytes(b, this.docName.replace(/\.pdf$/i, '') + '_signed.pdf'); }
+      catch (e) { this.toast(e.message, true); }
+    }
+    async submitRemote(f) {
+      const values = {}; for (const x of f) values[x.id] = x.type === 'checkbox' ? !!x.value : (x.value || '');
+      const busy = this.busy('Submitting your signature…');
+      try {
+        const r = await this.apiCall('sign/' + encodeURIComponent(this.remote.token) + '/submit', { method: 'POST', body: { values, consent: true }, code: this.remote.code });
+        busy();
+        const i = this.remote.info; i.signer.status = 'signed'; i.canSign = false; if (r.completed) i.envelope.status = 'completed';
+        const me = i.signers.find(s => s.roleId === i.signer.roleId); if (me) me.status = 'signed';
+        this.signRoleId = '__none'; this._flagId = null; this.renderAll(); this.remoteStatus();
+      } catch (e) { busy(); this.toast(e.message, true); }
+    }
+    declineRemote() {
+      const reason = h('textarea', { class: 'pse-input', placeholder: 'Reason (optional) — this is sent to the sender' });
+      const m = this.modal('Decline to sign?', h('div', null, h('p', null, 'The sender will be notified and signing will stop for everyone.'), reason), [
+        { label: 'Cancel', onClick: () => { m.close(); if (this.signRoleId !== '__none') this.beginRole(this.signRoleId); } },
+        { label: 'Decline', primary: true, onClick: async () => {
+          try { await this.apiCall('sign/' + encodeURIComponent(this.remote.token) + '/decline', { method: 'POST', body: { reason: reason.value.trim() }, code: this.remote.code });
+            m.close(); this.remote.info.canSign = false; this.remote.info.envelope.status = 'declined'; this.signRoleId = '__none'; this.renderAll();
+            const n = this.modal('You declined to sign', h('p', null, `We’ve let ${this.remote.info.envelope.sender.name} know.`), [{ label: 'OK', primary: true, onClick: () => n.close() }], 'narrow');
+          } catch (e) { this.toast(e.message, true); }
+        } }], 'narrow');
+    }
+    renderRemoteLeft(L) {
+      const i = this.remote.info; if (!i) return;
+      const e = i.envelope;
+      L.append(...[h('div', { class: 'pse-h' }, 'From'), h('div', { style: { fontWeight: 600 } }, e.sender.name), e.sender.email ? h('div', { class: 'pse-hint', style: { marginTop: '2px' } }, e.sender.email) : null,
+        e.message ? h('div', { class: 'pse-quote', style: { marginTop: '10px', fontSize: '13px' } }, e.message) : null,
+        h('div', { class: 'pse-h' }, 'Signers'),
+        ...i.signers.map((s, k) => { const ro = this.role(s.roleId) || { color: '#2d5bff', name: s.roleName };
+          return h('div', { class: 'pse-role', style: { '--rc': ro.color, marginBottom: '6px' } }, h('span', { class: 'n' }, k + 1), h('span', { class: 'pse-dot' }),
+            h('div', { style: { flex: 1, minWidth: 0, padding: '4px 0' } }, h('div', { style: { fontWeight: 600, fontSize: '13px' } }, s.name + (s.roleId === i.signer.roleId ? ' (you)' : '')), h('div', { style: { fontSize: '11.5px', color: 'var(--ink3)' } }, `${s.roleName} · ${this.statusLabel(s.status === 'sent' || s.status === 'waiting' ? 'waiting' : s.status).replace('Waiting for their turn', 'Not signed yet')}`))); }),
+        i.canSign && this.signRoleId !== '__none' ? h('button', { class: 'pse-btn ghost danger', style: { width: '100%', marginTop: '12px', justifyContent: 'center' }, onclick: () => this.declineRemote() }, 'Decline to sign') : null,
+        i.signer.status === 'signed' && e.status === 'completed' ? h('button', { class: 'pse-btn primary', style: { width: '100%', marginTop: '12px', justifyContent: 'center' }, onclick: () => this.remoteDownload() }, 'Download signed PDF') : null].filter(Boolean));
     }
     startSigning(order, info) {
       this.items.forEach(it => { if (isField(it.type)) it.value = it.type === 'checkbox' ? false : (it.prefill || ''); delete it._invalid; });
@@ -1350,6 +1620,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
         const n = this.nodeOf(bad[0].id); n && n.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
+      if (this.remote) return this.submitRemote(f);
       const s = this.signers[this.signRoleId]; s.completedAt = Date.now();
       this.log('Completed signing', s.name, 'sign');
       const idx = this.signOrder.indexOf(this.signRoleId), next = this.signOrder[idx + 1];
@@ -1526,7 +1797,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
     closeMenu() { if (this.$menu) { this.$menu.remove(); this.$menu = null; } }
 
     /** Build the output PDF. flatten=false turns signer fields into AcroForm fields. audit=true appends the audit-trail page. */
-    async buildPdf({ flatten = true, audit = false } = {}) {
+    async buildPdf({ flatten = true, audit = false, fields = true } = {}) {
       const { PDFDocument, StandardFonts, rgb, degrees, LineCapStyle, BlendMode } = this.PDFLib;
       const out = await PDFDocument.create();
       out.setTitle(this.docName.replace(/\.pdf$/i, '')); out.setProducer('PDFE'); out.setCreator('PDFE');
@@ -1594,6 +1865,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
               break;
             }
             default: { // signer fields
+              if (!fields) break;
               if (!flatten) { this.addFormField(form, page, it, b, font, fname, rgb); break; }
               if (!this.filled(it)) break;
               if (it.type === 'signature' || it.type === 'initials') await imgContain(it.value);
@@ -1710,7 +1982,7 @@ this.workerSrc)).WorkerMessageHandler})())}}class WorkerTransport{downloadInfoCa
       this.items.push({ id: uid(), type: 'stamp', pageId: p1.id, x: (W - M - 130) / W, y: 56 / H, w: 130 / W, h: 34 / H, text: 'Draft', color: '#5b6375' });
       this.log('Applied sample field layout', this.user);
       this.renderAll();
-      this.toast('Sample loaded — try “Sign document”, or edit the fields');
+      this.toast(`Sample loaded — try “${this.server ? 'Send for signature' : 'Sign document'}”, or edit the fields`);
     }
 
     /* ---------- ui helpers ---------- */

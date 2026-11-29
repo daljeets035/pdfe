@@ -1,5 +1,51 @@
 # PDFE — PDF editor & e-signature
 
+**Live editor:** https://daljeets035.github.io/pdfe/ (runs in the browser. Sending by email needs the PDFE server below.)
+
+## Send documents to clients to sign by email
+
+1. Upload a PDF, add signer fields (Signature, Name, Date…) for each signer role.
+2. Click **Send for signature**, then enter each client's name and email, an optional message, and the signing order.
+3. Each client gets an email with a private link. They open it, review, sign in the browser (no account needed) and click **Finish & submit**.
+4. With **Sign in this order** ticked, the next signer is emailed automatically after the previous one signs. You get an email each time someone signs.
+5. When everyone has signed, **everyone gets the completed PDF as an email attachment**. The PDF includes an audit-trail certificate with server timestamps, IP addresses and the document fingerprint.
+6. Use **Sent** to see the status of every document, copy signing links, send reminders, void a request, or download the signed PDF.
+
+Extras: an optional **access code** per signer (a second check, shared by phone or text), **decline to sign** with a reason, **automatic reminders** (every 3 days, up to 3 times), and **expiry** of links.
+
+### Run the server
+
+Needs Node.js 18 or newer and nothing else. There are no npm packages to install.
+
+```bash
+cp .env.example .env      # then fill in your email settings
+npm start                 # → http://localhost:8080
+```
+
+On first start the server prints an **access key** (also saved to `data/admin-key.txt`). Enter it once in the editor when you send your first document. Only people with the key can send documents; your clients don't need it.
+
+### Email settings (choose one)
+
+| Option | Settings |
+|---|---|
+| **Gmail** (easiest) | Turn on 2-step verification, create an App Password at myaccount.google.com/apppasswords, then set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=you@gmail.com`, `SMTP_PASS=<app password>`, `FROM_EMAIL=you@gmail.com` |
+| **Brevo** (free 300 per day) | Create an account, verify your sender email, create an API key, then set `BREVO_API_KEY=…` and `FROM_EMAIL=<verified email>` |
+| **Any SMTP** (Outlook, Zoho, cPanel hosting, Amazon SES, Mailgun) | `SMTP_HOST`, `SMTP_PORT` (587 or 465), `SMTP_USER`, `SMTP_PASS`, `FROM_EMAIL` |
+| **Resend** | `RESEND_API_KEY=…` plus a verified domain |
+
+If no email is configured, the app still works and gives you the signing links to copy and send yourself.
+
+### Put it online
+
+The server stores documents in `DATA_DIR`, so give it a **persistent disk**.
+
+- **Render:** New → Blueprint → choose this repo (uses `render.yaml`, Starter plan with a 1 GB disk). Then set `PUBLIC_URL` and your email settings in the Environment tab.
+- **Railway, Fly.io or any VPS / Docker host:** `docker build -t pdfe . && docker run -p 8080:8080 -v pdfe-data:/data --env-file .env pdfe`
+- **Your own server:** `npm start` behind Nginx or Caddy with HTTPS, and set `PUBLIC_URL=https://sign.yourdomain.com`.
+
+To use the GitHub Pages editor with your server, set `ALLOWED_ORIGINS=https://daljeets035.github.io` on the server and `window.PDFE_API = 'https://your-server/'` in `index.html`. Hosting the editor on the server itself (the default) is simpler.
+
+
 An embeddable PDF editor and e-signature component, similar to signNow's editor. It runs entirely in the browser using **pdf.js** (rendering) and **pdf-lib** (writing PDFs). It has no framework dependency, so it works in React, Next.js, Vue, Angular, Svelte, or plain HTML.
 
 ## What's included

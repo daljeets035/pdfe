@@ -1,0 +1,13 @@
+{
+  "name": "pdfe",
+  "version": "1.1.0",
+  "description": "PDF editor and e-signature app: edit PDFs, add fields and send documents to clients to sign by email.",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

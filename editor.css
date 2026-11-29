@@ -240,7 +240,7 @@ textarea.pse-input { height: auto; min-height: 76px; padding: 8px 10px; resize: 
 .pse-toasts { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .pse-toast { background: #151b2b; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 13.5px; box-shadow: 0 8px 24px rgba(10,15,30,.25); animation: pse-fade .15s ease; }
 .pse-toast.err { background: var(--danger); }
-.pse-busy { position: absolute; inset: 0; background: rgba(255,255,255,.6); display: grid; place-items: center; z-index: 55; font-weight: 600; }
+.pse-busy { position: absolute; inset: 0; background: rgba(255,255,255,.6); display: grid; place-items: center; z-index: 49; font-weight: 600; }
 
 @media (max-width: 1100px) { .pse-right { width: 260px; } .pse-left { width: 200px; } .pse-brand span { display: none; } }
 @media (max-width: 860px) {
@@ -251,3 +251,23 @@ textarea.pse-input { height: auto; min-height: 76px; padding: 8px 10px; resize: 
   .pse-right { display: none; }
   .pse-top .hide-sm { display: none; }
 }
+
+/* ---------- send by email / dashboard / remote signer ---------- */
+.pse-modal.wide { width: min(780px, 100%); }
+.pse-overlay .pse-mode { display: flex; }
+.pse-overlay .pse-mode button { flex: 1; height: 32px; }
+.pse-env { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.pse-env-h { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
+.pse-env-h small { display: block; color: var(--ink3); font-size: 12px; margin-top: 2px; }
+.pse-env-signers { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.pse-env-signers > div { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; }
+.pse-env-signers .who { flex: 1; min-width: 160px; }
+.pse-env-signers small { color: var(--ink3); }
+.pse-env-acts { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.pse-status { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: #f0f2f7; color: var(--ink2); white-space: nowrap; }
+.pse-status.s-signed, .pse-status.s-completed { background: #e3f6ee; color: #137a52; }
+.pse-status.s-viewed { background: #e8eeff; color: #1f45d6; }
+.pse-status.s-sent { background: #fff4d6; color: #8a5b00; }
+.pse-status.s-declined, .pse-status.s-voided, .pse-status.s-expired { background: #fde7ea; color: #b4233a; }
+.pse-quote { background: #f4f6fa; border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 4px; white-space: pre-wrap; color: var(--ink2); }
+.pse-remote .pse-signbar .pse-btn.ok span::after { content: ' & submit'; }
